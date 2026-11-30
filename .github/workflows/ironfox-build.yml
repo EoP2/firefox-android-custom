@@ -43,11 +43,10 @@
 #     ANDROID_KEY_PASSWORD      密钥口令
 #
 # 说明与限制：
-#   * 补丁部分没有在 GitHub 上实跑过：在 Firefox 161.0 的 mobile/android 源码上，
-#     先按 IronFox 的顺序套上它自己的补丁，再验证你的补丁（公共的 7 个，加新菜单 2 个或经典菜单 3 个；
-#     --fuzz=0 下单独、依次、拿掉任意一个都能套上）；
-#     UnifiedPush-AC 1.0.9 的两个补丁取不到，没有套；
-#     环境变量用它的 env.sh 校验过；但拆开后的 prebuild 流程没有在 Actions 上完整跑通，也没有编译过。
+#   * 补丁部分：先在 Firefox 161.0 的 mobile/android 源码上，按 IronFox 的顺序套上它自己的补丁，
+#     再验证你的 9 个补丁（--fuzz=0 下单独、依次、拿掉任意一个都能套上）；那里取不到 UnifiedPush-AC 1.0.9 的两个补丁，没有套；
+#     环境变量用它的 env.sh 校验过。含新菜单补丁的整套（旧菜单补丁清理之前的那一版）已在 Actions 上完整构建并确认正常工作；
+#     清理之后的这一版只去掉了旧菜单的补丁和 0006 里旧菜单的一块，没有重新构建。
 #   * 官方 CI 里同一步（build-fenix）在 32 核机器上用了约 1 小时 7 分；标准 runner 只有 4 核（私有仓库 2 核），
 #     粗估 3~6 小时，可能超过 6 小时上限。第一次请先看耗时。
 #   * bootstrap.sh 的 Ubuntu 分支带着没有 -y 的 apt upgrade，并且装的是 Python 版 yq（输出带引号，
@@ -88,13 +87,6 @@ on:
         description: "AAR 渠道与所选渠道不一致时仍然继续（不推荐）"
         type: boolean
         default: false
-      menu_style:
-        description: "主菜单：new = 新的可自定义菜单（默认，补丁在 ironfox/patches/menu-new/）；classic = 经典菜单（ironfox/patches/menu-classic/，新菜单出问题时用它）"
-        type: choice
-        options:
-          - new
-          - classic
-        default: new
       sign:
         description: "用仓库 secrets 里的 keystore 在 Actions 里签名（不勾选 = 产出真正未签名的 APK，在本地自己签）"
         type: boolean
@@ -266,7 +258,7 @@ jobs:
       - name: 检查你的补丁和脚本是否齐全
         run: |
           set -euo pipefail
-          ls mine/ironfox/patches/*.patch mine/ironfox/patches/menu-new/*.patch mine/ironfox/patches/menu-classic/*.patch
+          ls mine/ironfox/patches/*.patch
           for f in apply-custom-patches.sh prebuild-rest.sh watchdog.sh; do
             test -f "mine/ironfox/$f"
             bash -n "mine/ironfox/$f"
@@ -380,8 +372,6 @@ jobs:
           df -h / | tail -1
 
       - name: 应用你的补丁（打在 IronFox 打完补丁的源码上）
-        env:
-          MENU_STYLE: ${{ inputs.menu_style }}
         run: |
           set -euo pipefail
           bash mine/ironfox/apply-custom-patches.sh IronFox mine/ironfox/patches
