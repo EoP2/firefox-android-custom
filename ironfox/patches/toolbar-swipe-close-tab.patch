@@ -1,0 +1,163 @@
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
+index fec05f1..e20dca3 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/BrowserFragment.kt
+@@ -61,6 +61,7 @@ import org.mozilla.fenix.components.appstate.AppAction
+ import org.mozilla.fenix.components.appstate.AppAction.SnackbarAction
+ import org.mozilla.fenix.components.metrics.installSourcePackage
+ import org.mozilla.fenix.components.share.isSystemShareSheetSupported
++import org.mozilla.fenix.components.toolbar.TabCounterInteractions.CloseCurrentTab
+ import org.mozilla.fenix.components.toolbar.ToolbarPosition
+ import org.mozilla.fenix.components.toolbar.gestures.ToolbarHorizontalGesturesHandler
+ import org.mozilla.fenix.components.toolbar.gestures.ToolbarVerticalGesturesHandler
+@@ -240,6 +241,7 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler, SystemIns
+                     navBarLayout = browserNavigationBar?.layout,
+                     toolbarPosition = settings.toolbarPosition,
+                     navController = findNavController(),
++                    onSwipeToCloseTab = { browserToolbar.toolbarStore.dispatch(CloseCurrentTab) },
+                 )
+             )
+         }
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarComposable.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarComposable.kt
+index c10c5ae..ee0b3cd 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarComposable.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarComposable.kt
+@@ -78,7 +78,7 @@ import org.mozilla.fenix.utils.Settings
+ class BrowserToolbarComposable(
+     private val activity: AppCompatActivity,
+     private val container: ViewGroup,
+-    private val toolbarStore: BrowserToolbarStore,
++    internal val toolbarStore: BrowserToolbarStore,
+     private val browserScreenStore: BrowserScreenStore,
+     private val appStore: AppStore,
+     private val browserStore: BrowserStore,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt
+index df88f05..c731b93 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt
+@@ -13,32 +13,33 @@ import androidx.core.view.ViewCompat
+ import androidx.core.view.WindowInsetsCompat
+ import androidx.navigation.NavController
+ import kotlin.math.abs
+-import mozilla.telemetry.glean.private.NoExtras
+-import org.mozilla.fenix.GleanMetrics.Events
+-import org.mozilla.fenix.NavGraphDirections
+ import org.mozilla.fenix.R
+ import org.mozilla.fenix.browser.SwipeGestureListener
+-import org.mozilla.fenix.browser.browsingmode.BrowsingMode.Normal
+-import org.mozilla.fenix.browser.browsingmode.BrowsingMode.Private
+ import org.mozilla.fenix.components.AppStore
+ import org.mozilla.fenix.components.toolbar.ToolbarPosition
+ import org.mozilla.fenix.components.toolbar.ToolbarPosition.BOTTOM
+ import org.mozilla.fenix.components.toolbar.ToolbarPosition.TOP
+ import org.mozilla.fenix.ext.getRectWithScreenLocation
+-import org.mozilla.fenix.ext.nav
+-import org.mozilla.fenix.tabstray.redux.state.Page
+ 
+ private const val TOOLBAR_HEIGHT_MAXIMUM_SWIPE_FACTOR = 0.8f
+ 
++// How far a swipe has to travel vertically, as a multiple of the system touch slop.
++private const val VERTICAL_SWIPE_DISTANCE_FACTOR = 6
++
++// How far a swipe may drift sideways, as a multiple of the system touch slop. A swipe has to stay within
++// about atan(SIDEWAYS_SWIPE_TOLERANCE_FACTOR / VERTICAL_SWIPE_DISTANCE_FACTOR) of vertical to be accepted.
++private const val SIDEWAYS_SWIPE_TOLERANCE_FACTOR = 2
++
+ /**
+- * Toolbars (address bar + navigation bar) specific gesture handler that will show the tabs tray for the appropriate
+- * swip up/down gesture.
++ * Toolbars (address bar + navigation bar) specific gesture handler that will close the current tab for the
++ * appropriate swipe up/down gesture.
+  *
+  * @param appStore The [AppStore] containing the application state.
+  * @param toolbarLayout The address bar layout.
+  * @param navBarLayout The navigation bar layout.
+  * @param toolbarPosition Where the address bar is shown on the screen.
+- * @param navController [NavController] used for navigation to the tabs tray.
++ * @param navController [NavController] used to check the current destination.
++ * @param onSwipeToCloseTab Called once per swipe gesture when a valid swipe is detected, to close the current tab.
+  */
+ class ToolbarVerticalGesturesHandler(
+     private val appStore: AppStore,
+@@ -46,35 +47,41 @@ class ToolbarVerticalGesturesHandler(
+     private val navBarLayout: View?,
+     private val toolbarPosition: ToolbarPosition,
+     private val navController: NavController,
++    private val onSwipeToCloseTab: () -> Unit,
+ ) : SwipeGestureListener {
+-    private val scaledTouchSlop = ViewConfiguration.get(toolbarLayout.context).scaledTouchSlop * 2
++    private val scaledTouchSlop =
++        ViewConfiguration.get(toolbarLayout.context).scaledTouchSlop * SIDEWAYS_SWIPE_TOLERANCE_FACTOR
++    private val verticalSwipeDistance =
++        ViewConfiguration.get(toolbarLayout.context).scaledTouchSlop * VERTICAL_SWIPE_DISTANCE_FACTOR
+     private var currentSwipeXDistance = 0f
+     private var currentSwipeYDistance = 0f
+     private var startTouchPoint = PointF(0f, 0f)
++    private var hasClosedTabForCurrentSwipe = false
+ 
+     override fun onSwipeStarted(
+         start: PointF,
+         next: PointF,
+     ): Boolean {
++        hasClosedTabForCurrentSwipe = false
+         startTouchPoint = start
+         currentSwipeXDistance = next.x - start.x
+         currentSwipeYDistance = next.y - start.y
+ 
+-        return maybeShowTabsOnSwipe()
++        return maybeCloseTabOnSwipe()
+     }
+ 
+     override fun onSwipeUpdate(distanceX: Float, distanceY: Float) {
+         currentSwipeXDistance -= distanceX
+         currentSwipeYDistance -= distanceY
+ 
+-        maybeShowTabsOnSwipe()
++        maybeCloseTabOnSwipe()
+     }
+ 
+     override fun onSwipeFinished(velocityX: Float, velocityY: Float) {
+         // no-op
+     }
+ 
+-    private fun maybeShowTabsOnSwipe(): Boolean {
++    private fun maybeCloseTabOnSwipe(): Boolean {
+         val currentDestinationId = navController.currentDestination?.id
+         // Avoid negative side effects of the race between navigation and swipe callbacks
+         val isCurrentDestinationValid =
+@@ -91,18 +98,12 @@ class ToolbarVerticalGesturesHandler(
+         }
+ 
+         if (isSwipeValid()) {
+-            Events.toolbarTabstraySwipe.record(NoExtras())
+-
+-            navController.nav(
+-                navController.currentDestination?.id,
+-                NavGraphDirections.actionGlobalTabManagementFragment(
+-                    page =
+-                        when (appStore.state.mode) {
+-                            Normal -> Page.NormalTabs
+-                            Private -> Page.PrivateTabs
+-                        }
+-                ),
+-            )
++            // One swipe produces many update events and closing a tab doesn't change the destination,
++            // so make sure only one tab is closed per swipe.
++            if (!hasClosedTabForCurrentSwipe) {
++                hasClosedTabForCurrentSwipe = true
++                onSwipeToCloseTab()
++            }
+             return false
+         } else {
+             return true
+@@ -116,8 +117,9 @@ class ToolbarVerticalGesturesHandler(
+         // Ensure that the minimum swipe distance is still smaller than the toolbar height.
+         val maximumToolbarSwipeNeeded = target.height / TOOLBAR_HEIGHT_MAXIMUM_SWIPE_FACTOR
+         val minimumSwipeDistance = scaledTouchSlop.coerceAtMost(maximumToolbarSwipeNeeded.toInt())
++        val minimumVerticalSwipeDistance = verticalSwipeDistance.coerceAtMost(maximumToolbarSwipeNeeded.toInt())
+ 
+-        return abs(currentSwipeYDistance) >= minimumSwipeDistance &&
++        return abs(currentSwipeYDistance) >= minimumVerticalSwipeDistance &&
+             abs(currentSwipeXDistance) < minimumSwipeDistance &&
+             startTouchPoint.isSwipeValid(currentSwipeXDistance, currentSwipeYDistance)
+     }

@@ -1,0 +1,463 @@
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/Menu.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/Menu.kt
+index e653159..917c5e5 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/Menu.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/Menu.kt
+@@ -64,15 +64,16 @@ fun Menu(
+         val menuGroups = menuState.menuGroups
+         val attribution = menuState.attribution
+ 
+-        val headerGroup = menuGroups.firstOrNull()?.takeIf { it.isSticky }
+-        val footerGroup = menuGroups.lastOrNull()?.takeIf { menuGroups.size > 1 && it.isSticky }
+-        val scrollableGroups =
+-            menuGroups.drop(if (headerGroup != null) 1 else 0).dropLast(if (footerGroup != null) 1 else 0)
++        // The sticky groups at the start of the menu stay at its top and the ones at its end stay at its bottom,
++        // while the others scroll.
++        val headerGroups = menuGroups.takeWhile { it.isSticky }
++        val footerGroups = menuGroups.drop(headerGroups.size).takeLastWhile { it.isSticky }
++        val scrollableGroups = menuGroups.drop(headerGroups.size).dropLast(footerGroups.size)
+ 
+         val listState = rememberLazyListState()
+ 
+         val isScrollable = listState.canScrollForward || listState.canScrollBackward
+-        val isHeaderDark = headerGroup != null && isScrollable
++        val isHeaderDark = headerGroups.isNotEmpty() && isScrollable
+ 
+         LaunchedEffect(isHeaderDark) {
+             onHeaderDarkBackgroundChanged?.invoke(isHeaderDark)
+@@ -90,9 +91,9 @@ fun Menu(
+                 MenuAttribution(attribution = attribution)
+             }
+ 
+-            if (headerGroup != null) {
++            if (headerGroups.isNotEmpty()) {
+                 MenuHeader(
+-                    headerGroup = headerGroup,
++                    headerGroups = headerGroups,
+                     showDivider = listState.canScrollBackward,
+                     onInteraction = onInteraction,
+                     backgroundColor = stickyBackgroundColor,
+@@ -103,18 +104,12 @@ fun Menu(
+                 listState = listState,
+                 scrollableGroups = scrollableGroups,
+                 onInteraction = onInteraction,
+-                topPadding =
+-                    if (headerGroup != null) {
+-                        AcornTheme.layout.space.static150
+-                    } else {
+-                        AcornTheme.layout.space.static100
+-                    },
+                 modifier = Modifier.weight(1f, fill = false),
+             )
+ 
+-            if (footerGroup != null) {
++            if (footerGroups.isNotEmpty()) {
+                 MenuFooter(
+-                    footerGroup = footerGroup,
++                    footerGroups = footerGroups,
+                     showDivider = listState.canScrollForward,
+                     onInteraction = onInteraction,
+                     backgroundColor = stickyBackgroundColor,
+@@ -133,26 +128,16 @@ private fun MenuContent(
+     listState: LazyListState,
+     scrollableGroups: List<MenuItemsGroup>,
+     onInteraction: (MenuEvent) -> Unit,
+-    topPadding: Dp,
+     modifier: Modifier = Modifier,
+ ) {
+     LazyColumn(
+         state = listState,
+         modifier = modifier.fillMaxWidth(),
+-        contentPadding =
+-            PaddingValues(
+-                top = topPadding,
+-                bottom = AcornTheme.layout.space.static100,
+-            ),
+-        verticalArrangement = Arrangement.spacedBy(AcornTheme.layout.space.static150),
++        verticalArrangement = Arrangement.spacedBy(AcornTheme.layout.space.static50),
+     ) {
+         scrollableGroups.forEach { group ->
+             item(key = group.id) {
+-                MenuGroupContent(
+-                    group,
+-                    onInteraction,
+-                    Modifier.padding(horizontal = AcornTheme.layout.space.static100),
+-                )
++                MenuGroupContent(group, onInteraction)
+             }
+         }
+     }
+@@ -184,20 +169,22 @@ private fun MenuGroupContent(
+ }
+ 
+ /**
+- * The group staying at the top of the menu while the others scroll.
++ * The groups staying at the top of the menu while the others scroll.
+  *
+  * This is kept out of the scrolling list, as a sticky header of it would keep the menu busy forever if one of its items
+  * gets focused.
+  */
+ @Composable
+ private fun MenuHeader(
+-    headerGroup: MenuItemsGroup,
++    headerGroups: List<MenuItemsGroup>,
+     showDivider: Boolean,
+     onInteraction: (MenuEvent) -> Unit,
+     backgroundColor: Color,
+ ) {
+-    Column(modifier = Modifier.background(backgroundColor).padding(top = AcornTheme.layout.space.static100)) {
+-        MenuGroupContent(headerGroup, onInteraction, isSticky = true, backgroundColor = backgroundColor)
++    Column(modifier = Modifier.background(backgroundColor)) {
++        headerGroups.forEach {
++            MenuGroupContent(it, onInteraction, isSticky = true, backgroundColor = backgroundColor)
++        }
+ 
+         if (showDivider) {
+             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+@@ -207,7 +194,7 @@ private fun MenuHeader(
+ 
+ @Composable
+ private fun MenuFooter(
+-    footerGroup: MenuItemsGroup,
++    footerGroups: List<MenuItemsGroup>,
+     showDivider: Boolean,
+     onInteraction: (MenuEvent) -> Unit,
+     backgroundColor: Color,
+@@ -217,7 +204,9 @@ private fun MenuFooter(
+             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+         }
+ 
+-        MenuGroupContent(footerGroup, onInteraction, isSticky = true, backgroundColor = backgroundColor)
++        footerGroups.forEach {
++            MenuGroupContent(it, onInteraction, isSticky = true, backgroundColor = backgroundColor)
++        }
+     }
+ }
+ 
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/data/MenuItem.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/data/MenuItem.kt
+index 7497b95..5b3aa84 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/data/MenuItem.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/data/MenuItem.kt
+@@ -150,10 +150,12 @@ data class MenuItemSummary(
+  *
+  * @param text The text to show.
+  * @param state The [MenuItemState] of this badge.
++ * @param isVisible Whether the badge is drawn. One that is not still tells screen readers the state of a switch.
+  */
+ data class MenuItemBadge(
+     val text: Text,
+     val state: MenuItemState = DEFAULT,
++    val isVisible: Boolean = true,
+ )
+ 
+ /**
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/ExpandableHeaderItem.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/ExpandableHeaderItem.kt
+index b04e23e..5abfee1 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/ExpandableHeaderItem.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/ExpandableHeaderItem.kt
+@@ -108,7 +108,6 @@ fun ExpandableHeaderItem(
+             modifier =
+                 modifier
+                     .onSizeChanged { headerHeight = it.height }
+-                    .background(MaterialTheme.colorScheme.surfaceBright)
+                     .defaultMinSize(
+                         minHeight =
+                             when (summary) {
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuGridContainer.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuGridContainer.kt
+index 86f84eb..9f0bb65 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuGridContainer.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuGridContainer.kt
+@@ -55,47 +55,32 @@ internal fun MenuGridContainer(
+             modifier
+                 .fillMaxWidth()
+                 .height(IntrinsicSize.Min)
+-                .applyGridGroupStyle(isSticky, backgroundColor)
++                .applyGridGroupStyle(backgroundColor)
+                 .menuGridGroupSemantics(displayedItems.size),
+-        horizontalArrangement =
+-            Arrangement.spacedBy(if (isSticky) AcornTheme.layout.space.static50 else AcornTheme.layout.space.static25),
++        horizontalArrangement = Arrangement.spacedBy(AcornTheme.layout.space.static50),
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+-        GridGroupContent(displayedItems, onInteraction, isSticky)
++        GridGroupContent(displayedItems, onInteraction)
+     }
+ }
+ 
+ @Composable
+-private fun Modifier.applyGridGroupStyle(
+-    isSticky: Boolean,
+-    backgroundColor: Color,
+-): Modifier {
+-    val horizontal = if (isSticky) AcornTheme.layout.space.static50 else 0.dp
+-    val vertical = if (isSticky) AcornTheme.layout.space.static150 else 0.dp
+-
+-    return this.let { if (isSticky) it else it.clip(MaterialTheme.shapes.extraLarge) }
+-        .background(backgroundColor)
+-        .padding(horizontal = horizontal, vertical = vertical)
+-}
++private fun Modifier.applyGridGroupStyle(backgroundColor: Color): Modifier =
++    this.background(backgroundColor)
++        .padding(horizontal = AcornTheme.layout.space.static50, vertical = AcornTheme.layout.space.static150)
+ 
+ @Composable
+ private fun RowScope.GridGroupContent(
+     items: List<MenuItem>,
+     onInteraction: (MenuEvent) -> Unit,
+-    isSticky: Boolean,
+ ) {
+     items.forEachIndexed { index, item ->
+         val icon = item.icon ?: return@forEachIndexed
+-        val shape =
+-            if (isSticky) {
+-                RectangleShape
+-            } else {
+-                getGridItemShape(index, items.size)
+-            }
+ 
+         MenuGridItem(
+-            title = item.title.text,
+-            contentDescription = item.contentDescription,
++            // Only the icon is shown, with what would be its label as the description for screen readers.
++            title = Text.String(""),
++            contentDescription = item.contentDescription ?: item.title.text,
+             onClickEvent = item.onClickEvent,
+             onInteraction = onInteraction,
+             modifier = Modifier.weight(1f).fillMaxHeight(),
+@@ -103,8 +88,6 @@ private fun RowScope.GridGroupContent(
+             icon = icon,
+             state = item.state,
+             onLongClickEvent = item.onLongClickEvent,
+-            showContainer = !isSticky,
+-            shape = shape,
+         )
+     }
+ }
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItem.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItem.kt
+index fdcb000..c67c59d 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItem.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItem.kt
+@@ -94,7 +94,7 @@ internal fun MenuListItem(
+     }
+ 
+     Row(
+-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceBright).height(IntrinsicSize.Min),
++        modifier = modifier.height(IntrinsicSize.Min),
+         verticalAlignment = CenterVertically,
+     ) {
+         val contentDescriptionValue = contentDescription?.value
+@@ -143,7 +143,7 @@ internal fun MenuListItem(
+ 
+             MenuListItemNewIndicator(showNewIndicator, state)
+ 
+-            MenuListItemBadge(badge, hideFromAccessibility = stateDescriptionValue != null)
++            MenuListItemBadge(badge?.takeIf { it.isVisible }, hideFromAccessibility = stateDescriptionValue != null)
+ 
+             if (trailingIcon != null) {
+                 Icon(
+diff --git a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItemGroup.kt b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItemGroup.kt
+index c1f23f1..cfe3f78 100644
+--- a/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItemGroup.kt
++++ b/mobile/android/android-components/components/compose/menu/src/main/java/mozilla/components/compose/menu/ui/MenuListItemGroup.kt
+@@ -34,12 +34,12 @@ internal fun ListMenuItemsGroup(
+     modifier: Modifier = Modifier,
+ ) {
+     Column(
+-        modifier = modifier.clip(shape = MaterialTheme.shapes.extraLarge).menuListGroupSemantics(items.size),
++        modifier = modifier.menuListGroupSemantics(items.size),
+         verticalArrangement = Arrangement.spacedBy(AcornTheme.layout.space.static25),
+     ) {
+         items.forEachIndexed { index, it ->
+-            val shape = getListItemShape(itemIndex = index, totalItems = items.size)
+-            val itemModifier = Modifier.clip(shape)
++            // The items are not blocks of their own, so there is no shape to clip them to.
++            val itemModifier = Modifier
+             when (it) {
+                 is StandardMenuItem ->
+                     MenuListItem(
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/addons/ExtensionsMenuItemProvider.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/addons/ExtensionsMenuItemProvider.kt
+index 738ae7e..7c73dcc 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/addons/ExtensionsMenuItemProvider.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/addons/ExtensionsMenuItemProvider.kt
+@@ -292,13 +292,14 @@ class ExtensionsMenuItemProvider(
+      * @param context Application scoped [Context] needed for resources and system interactions.
+      */
+     private fun ExtensionsStatus.toMenuItem(menuTarget: MenuTarget, context: Context): MenuItem {
++        // Only the warning about updates waiting for review is shown under the item, not what the extensions offer.
+         // With the extensions process disabled, or with the user's extensions offering nothing and nothing to recommend
+         // them either, there is nothing to expand to, so a plain item leading to the extensions manager is offered
+         // instead.
+         if (isProcessDisabled || hasNothingToShow) {
+             return DEFAULT_MENU_ITEM.copy(
+                 icon = icon(context),
+-                summary = summary,
++                summary = pendingUpdateSummary,
+                 onClickEvent = MenuAction.Navigate.ManageExtensions,
+                 actionButton =
+                     MenuItemActionButton(
+@@ -315,7 +316,7 @@ class ExtensionsMenuItemProvider(
+             onClickEvent = MenuAction.OnExtensionsMenuClicked,
+             subMenuItems = extensionItems(menuTarget) + listOfNotNull(moreExtensionsItem()),
+             icon = icon(context),
+-            summary = summary,
++            summary = pendingUpdateSummary,
+             // Only what the user's own extensions offer is counted, recommendations are not something they have.
+             actionButtonText = actions.size.takeIf { it > 0 }?.let { Text.String(it.toString()) },
+         )
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/DesktopSiteMenuItemProvider.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/DesktopSiteMenuItemProvider.kt
+index 14cc008..fd3ab0f 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/DesktopSiteMenuItemProvider.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/browser/DesktopSiteMenuItemProvider.kt
+@@ -100,6 +100,8 @@ class DesktopSiteMenuItemProvider(
+                                     }
+                                 ),
+                             state = state,
++                            // Not shown, but it is how screen readers get to tell whether the desktop site is in use.
++                            isVisible = false,
+                         )
+                 },
+             state = state,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/BrowserMenuConfiguration.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/BrowserMenuConfiguration.kt
+index fa2f389..2b7e09d 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/BrowserMenuConfiguration.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/BrowserMenuConfiguration.kt
+@@ -20,17 +20,13 @@ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.History
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.IPProtection
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.More
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.MoveToNormalTabs
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.MozillaAccount
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.OpenInApp
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Passwords
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Print
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Quit
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Refresh
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.ReportBrokenSite
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.SaveAsPdf
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.SaveToCollection
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Settings
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Share
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Shortcut
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.SummarizePage
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Translate
+@@ -47,8 +43,11 @@ object BrowserMenuConfiguration {
+     @VisibleForTesting internal val GROUP_5_ID = "browser_group_5"
+     @VisibleForTesting internal val GROUP_6_ID = "browser_group_6"
+ 
+-    /** Ids of the sections of the browser menu which the user cannot remove. */
+-    val REQUIRED_SECTION_IDS = setOf(GROUP_5_ID)
++    /**
++     * Ids of the sections of the browser menu which the user cannot remove. This is the one with the settings, which
++     * are not in a section of their own anymore.
++     */
++    val REQUIRED_SECTION_IDS = setOf(GROUP_3_ID)
+ 
+     /** Ids of browser menu sections that start as initially hidden. */
+     val HIDDEN_BY_DEFAULT_SECTION_IDS = emptySet<String>()
+@@ -107,15 +106,24 @@ object BrowserMenuConfiguration {
+ 
+     /** All the sections of the browser menu, including the ones hidden by default, in their default order. */
+     private fun allSections(shouldShowNavigationItemsAtTheTop: Boolean): List<MenuSectionConfiguration> {
++        // The navigation buttons are on the side of the toolbar, with the bookmarks, history and downloads buttons
++        // next to them (or, when the navigation buttons are at the bottom, at the top). Both stay in place while the
++        // rest of the menu scrolls.
+         val navSection =
+             MenuSectionConfiguration(
+                 id = NAVIGATION_ID,
+                 presentationMode = Grid,
+-                items = listOf(Back, Forward, Share, Refresh),
++                items = listOf(Back, Forward, Refresh),
+                 isSticky = true,
+             )
+         val rest =
+             listOf(
++                MenuSectionConfiguration(
++                    id = GROUP_4_ID,
++                    presentationMode = Grid,
++                    items = listOf(History, Bookmarks, Downloads),
++                    isSticky = true,
++                ),
+                 MenuSectionConfiguration(
+                     id = GROUP_1_ID,
+                     presentationMode = Row,
+@@ -134,13 +142,13 @@ object BrowserMenuConfiguration {
+                             Bookmark,
+                             FindInPage,
+                             DesktopSite,
++                            Settings,
+                             Extensions,
+                             More(
+                                 listOf(
+                                     Translate,
+                                     SummarizePage,
+                                     MoveToNormalTabs,
+-                                    ReportBrokenSite,
+                                     Shortcut,
+                                     AddToHomeScreen,
+                                     SaveToCollection,
+@@ -151,16 +159,6 @@ object BrowserMenuConfiguration {
+                             ),
+                         ),
+                 ),
+-                MenuSectionConfiguration(
+-                    id = GROUP_4_ID,
+-                    presentationMode = Grid,
+-                    items = listOf(History, Bookmarks, Downloads, Passwords),
+-                ),
+-                MenuSectionConfiguration(
+-                    id = GROUP_5_ID,
+-                    presentationMode = Row,
+-                    items = listOf(MozillaAccount, Settings),
+-                ),
+                 MenuSectionConfiguration(
+                     id = GROUP_6_ID,
+                     presentationMode = Row,
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/HomeMenuConfiguration.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/HomeMenuConfiguration.kt
+index 348afda..24c19b8 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/HomeMenuConfiguration.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/menu/configuration/HomeMenuConfiguration.kt
+@@ -6,14 +6,10 @@ package org.mozilla.fenix.components.menu.configuration
+ 
+ import androidx.annotation.VisibleForTesting
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Bookmarks
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.CustomizeHomepage
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.DefaultBrowserBanner
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Downloads
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Extensions
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.History
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.IPProtection
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.MozillaAccount
+-import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Passwords
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Quit
+ import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.Settings
+ import org.mozilla.fenix.components.menu.configuration.MenuPresentationMode.Grid
+@@ -32,9 +28,9 @@ object HomeMenuConfiguration {
+     fun sections(): List<MenuSectionConfiguration> =
+         listOf(
+             MenuSectionConfiguration(
+-                id = GROUP_1_ID,
+-                presentationMode = Row,
+-                items = listOf(DefaultBrowserBanner),
++                id = GROUP_4_ID,
++                presentationMode = Grid,
++                items = listOf(History, Bookmarks, Downloads),
+             ),
+             MenuSectionConfiguration(
+                 id = GROUP_2_ID,
+@@ -44,17 +40,7 @@ object HomeMenuConfiguration {
+             MenuSectionConfiguration(
+                 id = GROUP_3_ID,
+                 presentationMode = Row,
+-                items = listOf(Extensions),
+-            ),
+-            MenuSectionConfiguration(
+-                id = GROUP_4_ID,
+-                presentationMode = Grid,
+-                items = listOf(History, Bookmarks, Downloads, Passwords),
+-            ),
+-            MenuSectionConfiguration(
+-                id = GROUP_5_ID,
+-                presentationMode = Row,
+-                items = listOf(MozillaAccount, CustomizeHomepage, Settings),
++                items = listOf(Settings, Extensions),
+             ),
+             MenuSectionConfiguration(
+                 id = GROUP_6_ID,
