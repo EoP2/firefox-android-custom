@@ -9,11 +9,13 @@
 # 构建完成后，在运行页面底部 Artifacts 里直接点 APK 文件名即可下载，然后在本地自己签名。
 #
 # 说明：
-#  * 参数已对照 160.0 的源码核对过（bootstrap 取值、mozconfig、产物查找逻辑）。159.0.1 → 160.0 之间
-#    artifacts.py / mozboot / gradle.configure 有改动，已逐个读过，没有影响这条流水线的；唯一的新东西是
-#    160 的 bootstrap 会多装几个“agentic 编码工具”（按源码读，装不上只会打印提示，不会中断，但没实跑）。
-#    补丁在 160.0 的 tag 上做过 `git apply` 和 Kotlin 语法检查，
-#    但整条流水线没有完整跑通过，补丁也没有真正编译过。
+#  * 参数已对照 161.0 的源码核对过（bootstrap 取值、mozconfig、产物查找逻辑）。160.0 → 161.0 之间
+#    mozboot / gradle.configure / mach_commands.py / toolkit/moz.configure 有改动，已逐个读过，没有影响这条流水线的；
+#    artifacts.py 没有改动。唯一的新东西是 161 的 bootstrap 在 160 起装的“agentic 编码工具”之外，又多装 Node 和
+#    profiler-cli，并往 ~/.bashrc 里写 PATH（`--no-interactive` 下提问直接选 Y，不会卡住；装不上或写不了只打印警告，
+#    不会中断；按源码读，没实跑。不想装可以给 bootstrap 加 --no-agentic-tools，160.0、161.0 里都有这个选项）。
+#    补丁在 161.0 的 tag 上做过 `git apply`（单独、依次、拿掉任意一个）和 Kotlin 语法检查；
+#    整条流水线和补丁的编译，我这边没有跑过。
 #  * 公开仓库的标准 runner 是 4 核 / 16 GB，私有仓库只有 2 核 / 8 GB。
 #    磁盘更紧张（空闲只有二三十 GB），所以下面有一步专门腾空间，并且会在构建时持续打印剩余空间。
 #  * artifact 模式只能改 Java/Kotlin/资源/字符串/JS/CSS/FTL，不能改 C/C++/Rust。
@@ -27,8 +29,8 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "上游正式版 tag；出新版本后改成新的，例如 FIREFOX_161_0_1_RELEASE"
-        default: "FIREFOX_160_0_RELEASE"
+        description: "上游正式版 tag；出新版本后改成新的，例如 FIREFOX_162_0_RELEASE"
+        default: "FIREFOX_161_0_RELEASE"
 
 env:
   UPSTREAM: https://github.com/mozilla-firefox/firefox
@@ -75,7 +77,7 @@ jobs:
       - name: 浅克隆上游源码（只取该 tag 的这一个提交）
         env:
           # 兜底值要和上面 inputs.upstream_ref 的 default 保持一致（改版本时两处一起改）
-          REF: ${{ inputs.upstream_ref || 'FIREFOX_160_0_RELEASE' }}
+          REF: ${{ inputs.upstream_ref || 'FIREFOX_161_0_RELEASE' }}
         run: |
           mkdir firefox && cd firefox
           git init -q
