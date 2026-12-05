@@ -68,13 +68,13 @@ on:
     inputs:
       ironfox_ref:
         description: "IronFox 的 tag（GitHub 镜像上的）"
-        default: "v161.0"
+        default: "v161.0.1"
       expected_commit:
         description: "期望的提交 SHA，不一致就中止（对应下面流水线页面显示的提交；留空 = 不检查）"
-        default: "967d0250314cc7a3a81d353f1ada9cb20c316c2e"
+        default: "ac935ccff5268d12894d96795ab8e706aaca9f87"
       pipeline_id:
         description: "IronFox 官方 CI 的流水线 ID（GeckoView 从 artifacts.ironfoxoss.org/ironfox/<ID>/ 下载）"
-        default: "3122063278"
+        default: "3150624481"
       channel:
         description: "构建渠道：release / nightly / auto（auto = 按 AAR 里检测到的渠道）"
         type: choice
