@@ -1,0 +1,33 @@
+diff --git a/mobile/android/fenix/app/build.gradle b/mobile/android/fenix/app/build.gradle
+index 4e2a7445..7e575708 100644
+--- a/mobile/android/fenix/app/build.gradle
++++ b/mobile/android/fenix/app/build.gradle
+@@ -143,7 +143,7 @@ android {
+         }
+         release releaseTemplate >> {
+             buildConfigField "boolean", "USE_RELEASE_VERSIONING", "true"
+-            applicationIdSuffix ".firefox"
++            applicationIdSuffix ".fenix"
+             def deepLinkSchemeValue = "fenix"
+             buildConfigField "String", "DEEP_LINK_SCHEME", "\"$deepLinkSchemeValue\""
+             manifestPlaceholders.putAll([
+diff --git a/mobile/android/fenix/app/src/release/AndroidManifest.xml b/mobile/android/fenix/app/src/release/AndroidManifest.xml
+index 2c5ce502..50b1ffe7 100644
+--- a/mobile/android/fenix/app/src/release/AndroidManifest.xml
++++ b/mobile/android/fenix/app/src/release/AndroidManifest.xml
+@@ -10,9 +10,10 @@
+                 - https://issuetracker.google.com/issues/36924841
+                 - https://issuetracker.google.com/issues/36905922
+ -->
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    android:sharedUserId="${sharedUserId}"
+-    android:sharedUserMaxSdkVersion="32"
+-    tools:targetApi="33">
++<!--
++  sharedUserId is intentionally NOT set in this custom build. Apps that share a sharedUserId must be
++  signed with the same key, so declaring it would make this build impossible to install next to the
++  official Firefox (Release/Beta), which are signed with Mozilla's key.
++-->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ </manifest>

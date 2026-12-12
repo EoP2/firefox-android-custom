@@ -1,0 +1,140 @@
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware.kt
+index a27e4cbf..d6d82a41 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware.kt
+@@ -1565,43 +1565,13 @@ class BrowserToolbarMiddleware(
+         onClick: BrowserToolbarInteraction,
+         testTag: String? = null,
+     ): Action {
+-        val ipProtectionState = ipProtectionStore.state
+-        return when {
+-            ipProtectionState.proxyStatus == Authorized.Active ->
+-                Action.AnimatedPillActionRes(
+-                    iconResId = drawableResId,
+-                    overlayResId = iconsR.drawable.mozac_ic_globe_24,
+-                    textResId = R.string.ip_protection_toolbar_pill_label,
+-                    contentDescriptionResId = R.string.ip_protection_toolbar_pill_description,
+-                    animated = ipProtectionState.proxyActivation == ProxyActivation.TurningOn,
+-                    highlighted = highlighted,
+-                    onClick = onClick,
+-                    testTag = testTag,
+-                    onAnimationFinished = StartPageActions.ProxyActivationAnimationFinished,
+-                )
+-
+-            ipProtectionState.proxyActivation == ProxyActivation.TurningOff ->
+-                Action.AnimatedPillActionRes(
+-                    iconResId = drawableResId,
+-                    overlayResId = iconsR.drawable.mozac_ic_globe_24,
+-                    textResId = R.string.ip_protection_toolbar_pill_label_off,
+-                    contentDescriptionResId = R.string.ip_protection_toolbar_pill_description_off,
+-                    animated = true,
+-                    highlighted = highlighted,
+-                    onClick = onClick,
+-                    testTag = testTag,
+-                    onAnimationFinished = StartPageActions.ProxyActivationAnimationFinished,
+-                )
+-
+-            else ->
+-                ActionButtonRes(
+-                    drawableResId = drawableResId,
+-                    contentDescription = contentDescription,
+-                    highlighted = highlighted,
+-                    onClick = onClick,
+-                    testTag = testTag,
+-                )
+-        }
++        return ActionButtonRes(
++            drawableResId = drawableResId,
++            contentDescription = contentDescription,
++            highlighted = highlighted,
++            onClick = onClick,
++            testTag = testTag,
++        )
+     }
+ 
+     private fun buildShortcutLongPressMenu(source: Source) =
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/CustomTabBrowserToolbarMiddleware.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/CustomTabBrowserToolbarMiddleware.kt
+index 2338573b..d534ebfe 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/CustomTabBrowserToolbarMiddleware.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/CustomTabBrowserToolbarMiddleware.kt
+@@ -473,37 +473,11 @@ class CustomTabBrowserToolbarMiddleware(
+         contentDescription: Int,
+         onClick: BrowserToolbarInteraction,
+     ): Action {
+-        val ipProtectionState = ipProtectionStore.state
+-        return when {
+-            ipProtectionState.proxyStatus == Authorized.Active ->
+-                Action.AnimatedPillActionRes(
+-                    iconResId = drawableResId,
+-                    overlayResId = iconsR.drawable.mozac_ic_globe_24,
+-                    textResId = R.string.ip_protection_toolbar_pill_label,
+-                    contentDescriptionResId = R.string.ip_protection_toolbar_pill_description,
+-                    animated = ipProtectionState.proxyActivation == ProxyActivation.TurningOn,
+-                    onClick = onClick,
+-                    onAnimationFinished = StartPageActions.ProxyActivationAnimationFinished,
+-                )
+-
+-            ipProtectionState.proxyActivation == ProxyActivation.TurningOff ->
+-                Action.AnimatedPillActionRes(
+-                    iconResId = drawableResId,
+-                    overlayResId = iconsR.drawable.mozac_ic_globe_24,
+-                    textResId = R.string.ip_protection_toolbar_pill_label_off,
+-                    contentDescriptionResId = R.string.ip_protection_toolbar_pill_description_off,
+-                    animated = true,
+-                    onClick = onClick,
+-                    onAnimationFinished = StartPageActions.ProxyActivationAnimationFinished,
+-                )
+-
+-            else ->
+-                ActionButtonRes(
+-                    drawableResId = drawableResId,
+-                    contentDescription = contentDescription,
+-                    onClick = onClick,
+-                )
+-        }
++        return ActionButtonRes(
++            drawableResId = drawableResId,
++            contentDescription = contentDescription,
++            onClick = onClick,
++        )
+     }
+ 
+     private fun buildEndPageActions(customTab: CustomTabSessionState?): List<ActionButton> {
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/ipprotection/VpnMenuItemProvider.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/ipprotection/VpnMenuItemProvider.kt
+index 9534621b..0d5f3308 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/ipprotection/VpnMenuItemProvider.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/ipprotection/VpnMenuItemProvider.kt
+@@ -113,18 +113,8 @@ class VpnMenuItemProvider(
+     private fun settingsDirections() =
+         NavGraphDirections.actionGlobalIpProtectionFragment(entrypoint = FenixFxAEntryPoint.IPProtectionMainMenu)
+ 
+-    /** IP protection is only offered to the users that are eligible for it. */
+-    private fun IPProtectionState.ipProtectionMenuItem() =
+-        when (isEligible) {
+-            true ->
+-                when (target) {
+-                    MenuTarget.CustomizeMenu -> DEFAULT_MENU_ITEM
+-                    MenuTarget.Preview -> DEFAULT_MENU_ITEM.copy(onClickEvent = MenuAction.IPProtectionToggle)
+-                    else -> toMenuState().toMenuItem()
+-                }
+-
+-            else -> null
+-        }
++    /** The VPN is not offered in this build, whether the user is eligible for it or not. */
++    private fun IPProtectionState.ipProtectionMenuItem(): MenuItem? = null
+ 
+     private fun IPProtectionMenuState.toMenuItem() =
+         DEFAULT_MENU_ITEM.copy(
+diff --git a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings/trustpanel/TrustPanelFragment.kt b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings/trustpanel/TrustPanelFragment.kt
+index 24ec2c07..aaec1b18 100644
+--- a/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings/trustpanel/TrustPanelFragment.kt
++++ b/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings/trustpanel/TrustPanelFragment.kt
+@@ -287,7 +287,7 @@ class TrustPanelFragment : BottomSheetDialogFragment() {
+                 }
+                     .collectAsState(initial = listOf())
+                 val isGlobalTrackingProtectionEnabled = settings.shouldUseTrackingProtection
+-                val showIpProtection = components.ipProtection.store.state.isEligible
++                val showIpProtection = false
+                 val ipProtectionMenuState by remember {
+                     store.stateFlow.map { state -> state.ipProtectionMenuState }
+                 }
